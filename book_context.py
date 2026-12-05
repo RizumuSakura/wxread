@@ -114,6 +114,31 @@ def fetch_progress(client, book_id):
     return book
 
 
+def map_percent_to_chapter(chapters, percent):
+    """Map a book-level percentage onto the web catalog's chapter model.
+
+    Some clients (phones, e-readers) store a synthetic chapter id that the web
+    catalog does not contain, so the percentage is the only shared coordinate.
+    Chapters are weighted by word count when the catalog provides it.
+    """
+    weights, total = [], 0.0
+    for chapter in chapters:
+        count = chapter.get("wordCount")
+        weight = float(count) if isinstance(count, (int, float)) and not isinstance(count, bool) and count > 0 else 0.0
+        weights.append(weight)
+        total += weight
+    if total <= 0:
+        weights = [1.0] * len(chapters)
+        total = float(len(chapters))
+    target = total * min(max(float(percent), 0.0), 100.0) / 100.0
+    cumulative = 0.0
+    for index, (chapter, weight) in enumerate(zip(chapters, weights)):
+        cumulative += weight
+        if cumulative >= target or index == len(chapters) - 1:
+            return chapter, round((cumulative - weight) / total * 100, 2)
+    return chapters[-1], round((total - weights[-1]) / total * 100, 2)
+
+
 def read_position(client, reference):
     _, _, _, book_id, progress = read_reader(client, reference)
     try:
@@ -156,10 +181,15 @@ def load_context(client, reference, position=None):
         if chapter is None:
             if wanted >= 0:
                 raise BookUnavailableError("原始阅读章节不在当前目录中，本轮跳过，未改到第一章。")
-            # 手机或电子墨水屏客户端写入的虚拟章节不在网页目录里。按原值回写，
-            # 既不改动位置，也不退回第一章。
-            logging.warning("章节 %s 不在网页目录中，按原始位置原值回写。", wanted)
-            chapter = {"chapterUid": wanted, "chapterIdx": 0, "title": ""}
+            # 手机或电子墨水屏客户端写入的虚拟章节不在网页目录里，服务端也会拒绝
+            # 这种回写。用百分比映射到网页目录的对应章节，位置误差不超过一章。
+            mapped, mapped_percent = map_percent_to_chapter(chapters, progress["progress"])
+            logging.warning("原始章节 %s 不在网页目录中，已按 %s%% 映射到章节 %s（%s%%）。",
+                            wanted, progress["progress"], mapped.get("chapterUid"), mapped_percent)
+            chapter = mapped
+            progress = {**progress, "chapterUid": int(mapped["chapterUid"]), "chapterOffset": 0,
+                        "progress": mapped_percent}
+            original = progress if position is None else original
         offset, percent, summary = progress["chapterOffset"], progress["progress"], progress["summary"]
         return BookContext(book_id, str(info.get("title") or book_id), url,
                            int(chapter["chapterUid"]), int(chapter.get("chapterIdx") or 0), offset, percent, summary,

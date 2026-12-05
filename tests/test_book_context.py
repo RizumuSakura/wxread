@@ -89,23 +89,42 @@ class BookContextTests(unittest.TestCase):
         self.reader["progress"] = {"bookId": "25615385"}
         client = self.client()
         page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
+        stored = response({"book": {"chapterUid": 172, "chapterOffset": 389, "progress": 45,
+                                    "appId": "phone-1", "updateTime": 1796110673}})
+        client.get.side_effect = [page, stored]
+        context = load_context(client, DEFAULT_BOOK_URL)
+        self.assertEqual((context.chapter_uid, context.chapter_idx, context.offset), (172, 15, 389))
+        self.assertEqual(context.progress, 45)
+        self.assertTrue(client.get.call_args.args[0].startswith("https://weread.qq.com/web/book/getProgress"))
+
+    def test_virtual_chapter_is_mapped_onto_the_web_catalog_by_percentage(self):
+        self.catalog[1]["updated"] = [{"chapterUid": 1, "chapterIdx": 0, "wordCount": 100},
+                                      {"chapterUid": 172, "chapterIdx": 15, "wordCount": 800},
+                                      {"chapterUid": 180, "chapterIdx": 22, "wordCount": 100}]
+        self.reader["progress"] = {"bookId": "25615385"}
+        client = self.client()
+        page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
         stored = response({"book": {"chapterUid": -2147473634, "chapterOffset": 0, "progress": 45,
                                     "appId": "eink-1", "updateTime": 1796110673}})
         client.get.side_effect = [page, stored]
         context = load_context(client, DEFAULT_BOOK_URL)
-        self.assertEqual((context.chapter_uid, context.chapter_idx, context.offset), (-2147473634, 0, 0))
-        self.assertEqual(context.progress, 45)
-        self.assertTrue(client.get.call_args.args[0].startswith("https://weread.qq.com/web/book/getProgress"))
+        # 45% 落在第二段（1+8 章）里：100/1000 = 10% 起，累计 90% 才越界。
+        self.assertEqual(context.chapter_uid, 172)
+        self.assertEqual((context.chapter_idx, context.offset), (15, 0))
+        self.assertEqual(context.progress, 10.0)
+        self.assertEqual(context.position(1)["c"], encode_id("172"))
 
-    def test_virtual_chapter_keeps_its_own_encoding_in_the_payload(self):
+    def test_virtual_chapter_mapping_never_picks_a_chapter_outside_the_catalog(self):
+        self.catalog[1]["updated"] = [{"chapterUid": 1, "chapterIdx": 0},
+                                      {"chapterUid": 172, "chapterIdx": 15}]
         self.reader["progress"] = {"bookId": "25615385"}
         client = self.client()
         page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
-        stored = response({"book": {"chapterUid": -2147473634, "chapterOffset": 0, "progress": 45}})
+        stored = response({"book": {"chapterUid": -1, "chapterOffset": 0, "progress": 100}})
         client.get.side_effect = [page, stored]
         context = load_context(client, DEFAULT_BOOK_URL)
-        self.assertEqual(context.position(1)["c"], encode_id("-2147473634"))
-        self.assertEqual((context.position(1)["co"], context.position(1)["pr"]), (0, 45))
+        self.assertEqual(context.chapter_uid, 172)
+        self.assertLessEqual(context.progress, 100)
 
     def test_missing_page_and_endpoint_position_stops_before_the_catalog(self):
         self.reader["progress"] = {"bookId": "25615385"}

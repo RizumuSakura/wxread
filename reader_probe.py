@@ -131,10 +131,17 @@ def _describe_catalog(client, book_id, wanted_uid):
         for chapter in chapters:
             uid = chapter.get("chapterUid")
             uids.append(uid)
-            if len(uids) <= 3:
-                print(f"[probe] 章节样例：uid={uid} idx={chapter.get('chapterIdx')} title={str(chapter.get('title'))[:24]}", flush=True)
+            if len(uids) <= 2:
+                print(f"[probe] 章节样例：{_json(chapter, 240)}", flush=True)
         print(f"[probe] 目录 uid 列表：{_json(uids, 700)}", flush=True)
         print(f"[probe] 目标 uid {wanted_uid} 是否在目录：{wanted_uid in uids}", flush=True)
+        if wanted_uid not in uids and isinstance(wanted_uid, int):
+            stored = _describe_progress_endpoint(client, str(book_id)) or {}
+            percent = stored.get("progress")
+            if isinstance(percent, (int, float)):
+                mapped, mapped_percent = book_context.map_percent_to_chapter(chapters, percent)
+                print(f"[probe] 映射结果：{percent}% → 章节 {mapped.get('chapterUid')}"
+                      f"（{mapped_percent}%，标题 {str(mapped.get('title'))[:20]}）", flush=True)
         return
     print("[probe] 目录里没有这本书", flush=True)
 
