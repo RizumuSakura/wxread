@@ -9,8 +9,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import time
 
 import book_context
 
@@ -68,6 +70,40 @@ def _describe_progress_endpoint(client, book_id):
         if "book" in data and isinstance(data["book"], dict):
             print(f"[probe] getProgress.book.book 位置：{_json(_position(data['book']))}", flush=True)
     return data if isinstance(data, dict) else None
+
+
+READ_URL = "https://weread.qq.com/web/book/read"
+
+
+def _trial_time_only_read(client, reader, book_id):
+    """Try one zero-second submission that carries no chapter fields.
+
+    `rt` is 0, so nothing can be credited; the point is to learn whether this
+    account accepts a submission that has no resolvable chapter to pin.
+    """
+    from reader_protocol import app_id, cal_hash, encode_data, encode_id
+
+    token = reader.get("token")
+    ps = reader.get("psvts")
+    if not isinstance(token, str) or not token or not isinstance(ps, str) or not ps:
+        print("[probe] 缺 page session，跳过 rt=0 试探", flush=True)
+        return
+    timestamp = int(time.time())
+    milliseconds = timestamp * 1000
+    payload = {"appId": app_id(client.http.headers.get("User-Agent", "")), "b": encode_id(book_id),
+               "ct": timestamp, "ps": ps, "pc": encode_id(timestamp), "rt": 0, "ts": milliseconds, "rn": 0,
+               "sg": hashlib.sha256(f"{milliseconds}0{token}".encode()).hexdigest()}
+    payload["s"] = cal_hash(encode_data(payload))
+    response = client.post(READ_URL, payload)
+    print(f"[probe] rt=0 试探 HTTP {response.status_code}", flush=True)
+    try:
+        result = response.json()
+    except ValueError:
+        print(f"[probe] rt=0 试探非 JSON：{(response.text or '')[:120]}", flush=True)
+        return
+    if isinstance(result, dict):
+        print(f"[probe] rt=0 试探 succ={result.get('succ')} errCode={result.get('errCode')} "
+              f"synckey={bool(result.get('synckey'))}", flush=True)
 
 
 def _describe_catalog(client, book_id, wanted_uid):
@@ -129,4 +165,5 @@ def run(client, reference):
         print(f"[probe] state.book：{_json(_position(book), 240)}", flush=True)
     live = _describe_progress_endpoint(client, str(info.get("bookId") or reference))
     _describe_catalog(client, str(info.get("bookId") or reference), (live or {}).get("chapterUid"))
+    _trial_time_only_read(client, reader, str(info.get("bookId") or reference))
     return 0
