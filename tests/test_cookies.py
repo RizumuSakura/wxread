@@ -351,14 +351,13 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(result.acknowledged_seconds, 30)
         self.assertEqual(client.post.call_args.args[1]["rt"], 30)
 
-    def test_repair_uses_only_the_target_book(self):
+    def test_missing_synckey_still_counts_the_period(self):
+        # 位置由手机或电子墨水屏写入时服务端不回 synckey，但时长照常计入。
         client = Mock()
-        client.post.side_effect = [self.response({"succ": 1}), self.response({}),
-                                   self.response({"succ": 1, "synckey": 1})]
-        result = main.run_reading(client, Mock(), count=1)
-        self.assertEqual(result.completed, 1)
-        self.assertEqual(client.post.call_args_list[1].args[1], {"bookIds": ["25615385"]})
-        self.assertEqual(self.load_context_mock.call_count, 2)
+        client.post.return_value = self.response({"succ": 1})
+        result = main.run_reading(client, Mock(), count=2)
+        self.assertEqual((result.completed, result.acknowledged_seconds), (2, 60))
+        self.assertEqual(client.post.call_count, 2)
 
     def test_invalid_read_count_fails_before_network(self):
         for count in (0, -1, 401, 1.5, True):

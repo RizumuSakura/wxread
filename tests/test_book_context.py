@@ -97,9 +97,10 @@ class BookContextTests(unittest.TestCase):
         self.assertEqual(context.progress, 45)
         self.assertTrue(client.get.call_args.args[0].startswith("https://weread.qq.com/web/book/getProgress"))
 
-    def test_virtual_chapter_is_mapped_onto_the_web_catalog_by_percentage(self):
+    def test_virtual_chapter_keeps_the_stored_position_and_borrows_a_readable_title(self):
         self.catalog[1]["updated"] = [{"chapterUid": 1, "chapterIdx": 0, "wordCount": 100},
-                                      {"chapterUid": 172, "chapterIdx": 15, "wordCount": 800},
+                                      {"chapterUid": 172, "chapterIdx": 15, "title": "自由就是不再寻求认可？",
+                                       "wordCount": 800},
                                       {"chapterUid": 180, "chapterIdx": 22, "wordCount": 100}]
         self.reader["progress"] = {"bookId": "25615385"}
         client = self.client()
@@ -107,12 +108,14 @@ class BookContextTests(unittest.TestCase):
         stored = response({"book": {"chapterUid": -2147473634, "chapterOffset": 0, "progress": 45,
                                     "appId": "eink-1", "updateTime": 1796110673}})
         client.get.side_effect = [page, stored]
-        context = load_context(client, DEFAULT_BOOK_URL)
-        # 45% 落在第二段（1+8 章）里：100/1000 = 10% 起，累计 90% 才越界。
-        self.assertEqual(context.chapter_uid, 172)
-        self.assertEqual((context.chapter_idx, context.offset), (15, 0))
-        self.assertEqual(context.progress, 10.0)
-        self.assertEqual(context.position(1)["c"], encode_id("172"))
+        with self.assertLogs(level="WARNING") as captured:
+            context = load_context(client, DEFAULT_BOOK_URL)
+        # 回写仍用原始虚拟章节，位置与百分比都不动，只借目录章节的标题与序号做日志。
+        self.assertEqual(context.chapter_uid, -2147473634)
+        self.assertEqual(context.position(1)["c"], encode_id("-2147473634"))
+        self.assertEqual(context.progress, 45)
+        self.assertEqual((context.chapter_idx, context.chapter_title), (15, "自由就是不再寻求认可？"))
+        self.assertIn("按原位置回写，不改动进度", captured.output[0])
 
     def test_virtual_chapter_mapping_never_picks_a_chapter_outside_the_catalog(self):
         self.catalog[1]["updated"] = [{"chapterUid": 1, "chapterIdx": 0},
@@ -123,7 +126,8 @@ class BookContextTests(unittest.TestCase):
         stored = response({"book": {"chapterUid": -1, "chapterOffset": 0, "progress": 100}})
         client.get.side_effect = [page, stored]
         context = load_context(client, DEFAULT_BOOK_URL)
-        self.assertEqual(context.chapter_uid, 172)
+        self.assertEqual(context.chapter_uid, -1)
+        self.assertEqual(context.chapter_idx, 15)
         self.assertLessEqual(context.progress, 100)
 
     def test_missing_page_and_endpoint_position_stops_before_the_catalog(self):

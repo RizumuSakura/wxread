@@ -181,21 +181,25 @@ def load_context(client, reference, position=None):
         if chapter is None:
             if wanted >= 0:
                 raise BookUnavailableError("原始阅读章节不在当前目录中，本轮跳过，未改到第一章。")
-            # 手机或电子墨水屏客户端写入的虚拟章节不在网页目录里，服务端也会拒绝
-            # 这种回写。用百分比映射到网页目录的对应章节，位置误差不超过一章。
+            # 手机或电子墨水屏客户端写入的虚拟章节不在网页目录里。原位置原样回写：
+            # 实测服务端照常计入时长（readingTime 增长），chapterUid 与 progress 不变。
+            # 目录里按百分比找到的章节只用来给出可读的标题与序号，不参与回写。
             mapped, mapped_percent = map_percent_to_chapter(chapters, progress["progress"])
-            logging.warning("原始章节 %s 不在网页目录中，已按 %s%% 映射到章节 %s（%s%%）。",
-                            wanted, progress["progress"], mapped.get("chapterUid"), mapped_percent)
-            chapter = mapped
-            progress = {**progress, "chapterUid": int(mapped["chapterUid"]), "chapterOffset": 0,
-                        "progress": mapped_percent}
-            original = progress if position is None else original
+            logging.warning("原始章节 %s 不在网页目录中（约 %s%%，对应网页第 %s 章「%s」），"
+                            "按原位置回写，不改动进度。",
+                            wanted, progress["progress"], mapped.get("chapterUid"),
+                            str(mapped.get("title") or "")[:20])
+            chapter_idx = int(mapped.get("chapterIdx") or 0)
+            chapter_title = str(mapped.get("title") or "")
+        else:
+            chapter_idx = int(chapter.get("chapterIdx") or 0)
+            chapter_title = str(chapter.get("title") or chapter.get("chapterTitle") or "")
         offset, percent, summary = progress["chapterOffset"], progress["progress"], progress["summary"]
         return BookContext(book_id, str(info.get("title") or book_id), url,
-                           int(chapter["chapterUid"]), int(chapter.get("chapterIdx") or 0), offset, percent, summary,
+                           int(wanted), chapter_idx, offset, percent, summary,
                            ps, pc,
                            app_id(client.http.headers.get("User-Agent", "")), reader["token"],
-                           str(chapter.get("title") or chapter.get("chapterTitle") or ""), original)
+                           chapter_title, original)
     except StopIteration as exc:
         raise BookUnavailableError("该书没有可用于网页阅读的章节。") from exc
     except (ValueError, KeyError, TypeError, AttributeError) as exc:

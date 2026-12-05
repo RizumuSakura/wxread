@@ -10,7 +10,7 @@ import time
 
 import requests
 
-from book_context import CATALOG_URL, load_context, saved_position
+from book_context import load_context, saved_position
 from config import headers, cookies, READ_NUM, BOOK_URL, PUSH_METHOD
 from log_utils import setup_logging
 from push import push
@@ -20,10 +20,8 @@ from weread_session import WeReadSession
 
 
 READ_URL = "https://weread.qq.com/web/book/read"
-FIX_SYNCKEY_URL = CATALOG_URL
 INTERVAL_SECONDS = 30
 MAX_READ_NUM = 400
-SYNCKEY_REPAIR_LIMIT = 3
 AUTH_ERROR_CODES = {"-2010", "-2012", "-2013"}
 AUTH_RETRY_LIMIT = 2
 NETWORK_RETRY_LIMIT = 3
@@ -106,11 +104,6 @@ def enter_with_retry(client, context):
     return with_network_retry(lambda: enter_book(client, context), "进入书籍")
 
 
-def fix_no_synckey(client, book_id):
-    response = with_network_retry(lambda: client.post(FIX_SYNCKEY_URL, {"bookIds": [str(book_id)]}), "synckey 修复")
-    response.raise_for_status()
-
-
 def wait_interval(since):
     # Re-check monotonic time after sleep: an early wakeup cannot create 30 seconds.
     while True:
@@ -149,7 +142,8 @@ def rebuild_context(client, reference, original, book_id):
 def read_periods(client, refresh_print, reference, count, context, label):
     original = saved_position(context.original)
     book_id = context.book_id
-    completed = seconds = repairs = auth_attempts = network_failures = 0
+    completed = seconds = auth_attempts = network_failures = 0
+    synckey_missing = False
     since = time.monotonic()
     while completed < count:
         wait_interval(since)
@@ -176,19 +170,18 @@ def read_periods(client, refresh_print, reference, count, context, label):
             continue
         network_failures = 0
         if response.ok and result.get("succ") == 1:
-            if result.get("synckey"):
-                completed += 1
-                seconds += duration
-                repairs = auth_attempts = 0
-                since = time.monotonic()
-                refresh_print(f"当前书籍：{label}；本书已确认 {completed}/{count} 段，提交实际等待 {seconds} 秒")
-                continue
-            repairs += 1
-            if repairs > SYNCKEY_REPAIR_LIMIT:
-                raise RuntimeError(f"连续 {SYNCKEY_REPAIR_LIMIT} 次未恢复 synckey，终止运行。")
-            logging.warning("未返回 synckey，仅修复目标书籍（%s/%s）。", repairs, SYNCKEY_REPAIR_LIMIT)
-            fix_no_synckey(client, context.book_id)
-        elif auth_error(response, result):
+            if not result.get("synckey") and not synckey_missing:
+                # 位置由手机或电子墨水屏写入时，服务端照样计入时长，只是不回 synckey。
+                # 实测 readingTime 按 rt 增长，因此不再把它当成致命错误。
+                synckey_missing = True
+                logging.warning("本段未返回 synckey（原始位置不在网页目录时会这样），时长仍按提交计入，继续运行。")
+            completed += 1
+            seconds += duration
+            auth_attempts = 0
+            since = time.monotonic()
+            refresh_print(f"当前书籍：{label}；本书已确认 {completed}/{count} 段，提交实际等待 {seconds} 秒")
+            continue
+        if auth_error(response, result):
             auth_attempts += 1
             if auth_attempts > AUTH_RETRY_LIMIT:
                 raise RuntimeError(f"连续 {AUTH_RETRY_LIMIT} 次续期后仍鉴权失败，停止重试。" + LOGIN_HELP)
