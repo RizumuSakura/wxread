@@ -5,7 +5,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: wxread-session-${{ github.repository }}
@@ -58,11 +58,33 @@ jobs:
           key: ${{ steps.cache.outputs.legacy_cache_prefix }}${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ${{ steps.cache.outputs.legacy_cache_prefix }}
 
-      - name: Generate encrypted QR viewer
+      - name: Generate the QR page
         id: prepare
         run: python actions_login.py prepare
 
-      - name: Publish encrypted QR viewer
+      - name: Publish the QR page on GitHub Pages
+        id: publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          page="$(mktemp -d)"
+          cp .state/qr-public/login.html "$page/index.html"
+          : > "$page/.nojekyll"
+          cd "$page"
+          git init -q -b gh-pages
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              add index.html .nojekyll
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Publish the QR page for run ${GITHUB_RUN_ID}"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+          url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "在线二维码：$url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the QR artifact for offline use
         id: qr
         uses: actions/upload-artifact@v7
         with:
@@ -73,19 +95,30 @@ jobs:
           retention-days: 1
           overwrite: true
 
-      - name: Link QR download in run summary
-        env:
-          QR_ARTIFACT_URL: ${{ steps.qr.outputs.artifact-url }}
-        run: |
-          python - <<'PY'
-          import os
-          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as stream:
-              stream.write('\n[下载二维码附件](' + os.environ['QR_ARTIFACT_URL'] + ')\n')
-          PY
-
       - name: Wait for QR login
         id: wait
         run: python actions_login.py wait
+
+      - name: Retire the published QR page
+        if: ${{ always() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python actions_login.py placeholder
+          page="$(mktemp -d)"
+          cp .state/qr-public/login.html "$page/index.html"
+          : > "$page/.nojekyll"
+          cd "$page"
+          git init -q -b gh-pages
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              add index.html .nojekyll
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "Retire the QR page for run ${GITHUB_RUN_ID}"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
 
       - name: Save cloud login state
         if: ${{ always() && steps.wait.outputs.authenticated == 'true' }}

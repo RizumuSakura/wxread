@@ -2,6 +2,7 @@ name: Tests
 
 on:
   push:
+    branches-ignore: [gh-pages]
   pull_request:
 
 permissions:

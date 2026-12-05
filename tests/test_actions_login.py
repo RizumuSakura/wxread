@@ -89,18 +89,28 @@ class CloudLoginTests(unittest.TestCase):
             actions_login.prepare()
         self.assertFalse(self.clients)
 
-    def test_public_artifact_contains_neither_uid_nor_cookies(self):
+    def test_published_page_embeds_the_qr_without_any_crypto(self):
         state = actions_login.prepare()
         for target in self.public.iterdir():
             data = target.read_bytes()
-            for secret in (state["uid"], *LOGIN["cookies"].values(), os.environ["WXREAD_QR_PASSWORD"]):
+            for secret in (*LOGIN["cookies"].values(), os.environ["WXREAD_QR_PASSWORD"]):
                 self.assertNotIn(secret.encode(), data)
         html = (self.public / "login.html").read_text(encoding="utf-8")
-        self.assertIn("crypto.subtle", html)
+        self.assertIn('src="data:image/png;base64,', html)
         self.assertIn("connect-src 'none'", html)
-        self.assertNotIn("__QR_ENVELOPE__", html)
+        self.assertNotIn("crypto.subtle", html)
+        self.assertNotIn("__QR_DATA_URI__", html)
+        self.assertNotIn("__QR_METADATA__", html)
+        self.assertIn(str(state["run_id"]), html)
         self.assertEqual({item.name for item in self.public.iterdir()}, {"login.html"})
         self.assertFalse(self.private.exists())
+
+    def test_placeholder_replaces_the_qr_once_the_run_ends(self):
+        actions_login.prepare()
+        actions_login.write_placeholder()
+        html = (self.public / "login.html").read_text(encoding="utf-8")
+        self.assertIn("本次二维码已结束", html)
+        self.assertNotIn("data:image/png;base64,", html)
 
     def test_confirmed_login_saves_encrypted_vault_and_cookie_state(self):
         actions_login.prepare()

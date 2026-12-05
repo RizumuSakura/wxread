@@ -16,7 +16,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.login["on"]["workflow_dispatch"], {})
         environment = self.login["jobs"]["login"]["env"]
         self.assertEqual(environment["WXREAD_QR_PASSWORD"], "${{ secrets.WXREAD_QR_PASSWORD }}")
-        self.assertEqual(self.login["permissions"], {"contents": "read"})
+        # gh-pages 发布一次性二维码页面需要写权限，其余仍是最小权限。
+        self.assertEqual(self.login["permissions"], {"contents": "write"})
         self.assertNotIn("WXREAD_LOGIN_OTP", (ROOT / ".github/workflows/login.yml").read_text(encoding="utf-8"))
         self.assertNotIn("resume_run_id", (ROOT / ".github/workflows/login.yml").read_text(encoding="utf-8"))
 
@@ -26,7 +27,22 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.login["jobs"]["login"]["environment"], "AutoRead")
         self.assertEqual(self.reading["jobs"]["deploy"]["environment"], "AutoRead")
 
-    def test_public_artifact_only_includes_encrypted_viewer(self):
+    def test_qr_page_is_published_online_before_waiting_and_retired_after(self):
+        steps = self.login["jobs"]["login"]["steps"]
+        names = [step.get("name", "") for step in steps]
+        publish = next(i for i, step in enumerate(steps) if step.get("id") == "publish")
+        wait = next(i for i, step in enumerate(steps) if step.get("id") == "wait")
+        retire = next(i for i, step in enumerate(steps) if step.get("name") == "Retire the published QR page")
+        self.assertLess(publish, wait)
+        self.assertLess(wait, retire)
+        self.assertIn("GITHUB_TOKEN", steps[publish]["env"])
+        self.assertIn("gh-pages", steps[publish]["run"])
+        self.assertIn("$GITHUB_STEP_SUMMARY", steps[publish]["run"])
+        self.assertEqual(steps[retire]["if"], "${{ always() }}")
+        self.assertNotIn("加密", " ".join(names))
+        self.assertEqual(self.login["permissions"], {"contents": "write"})
+
+    def test_public_artifact_only_includes_the_qr_page(self):
         steps = self.login["jobs"]["login"]["steps"]
         uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
         self.assertEqual(len(uploads), 1)

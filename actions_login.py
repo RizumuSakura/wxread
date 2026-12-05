@@ -1,5 +1,11 @@
-"""GitHub-only QR login orchestration; public artifacts contain ciphertext only."""
+"""GitHub-only QR login orchestration.
+
+The published page carries the one-off login QR itself so a phone can scan it
+straight from the run summary; cookies, tokens and the login state stay inside
+the encrypted vault.
+"""
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -100,11 +106,23 @@ def read_pending():
 
 def write_viewer(uid, state):
     template = Path(__file__).with_name("qr_viewer.html").read_text(encoding="utf-8")
-    envelope = encrypt(qr_png(uid), "qr-png").decode()
+    data_uri = "data:image/png;base64," + base64.b64encode(qr_png(uid)).decode()
     metadata = json.dumps({"repository": state["repository"], "run_id": state["run_id"],
                            "expires_at": state["expires_at"]}, separators=(",", ":"))
-    html = template.replace("__QR_ENVELOPE__", envelope).replace("__QR_METADATA__", metadata)
+    html = template.replace("__QR_DATA_URI__", data_uri).replace("__QR_METADATA__", metadata)
     atomic_private_write(PUBLIC_DIR / "login.html", html.encode())
+
+
+PLACEHOLDER_HTML = """<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>微信读书 · 扫码登录</title>
+<style>body{margin:0;background:#f4f7fb;color:#14243b;font:16px/1.7 system-ui,sans-serif;padding:48px 18px;text-align:center}</style>
+<h1>本次二维码已结束</h1><p>重新触发“扫码登录”工作流即可得到新的二维码。</p></html>
+"""
+
+
+def write_placeholder():
+    """Leave a harmless page where the QR used to be, so the public link dies with it."""
+    atomic_private_write(PUBLIC_DIR / "login.html", PLACEHOLDER_HTML.encode())
 
 
 def prepare(timeout=600):
@@ -127,9 +145,9 @@ def prepare(timeout=600):
                  "created_at": created, "expires_at": created + timeout}
         save_pending(state, client)
         write_viewer(state["uid"], state)
-        summary("### 扫码登录\n请下载本次运行的 `wxread-login-qr` 附件，解压后用浏览器打开 `login.html`，输入二维码查看口令并用微信扫码。\n"
-                "扫码后返回此页，确认 **Save cloud login state** 成功。")
-        print("加密二维码查看页已生成；上传附件后将等待手机确认。", flush=True)
+        summary("### 扫码登录\n二维码已直接内嵌在本次运行发布的页面里，用微信扫一扫即可。\n"
+                "扫码并在手机确认后回到此页，确认 **Save login state** 成功。")
+        print("二维码页面已生成；发布后直接用手机扫码，随后等待确认。", flush=True)
         return state
     finally:
         if client is not None:
@@ -180,6 +198,7 @@ def main(argv=None):
     create = sub.add_parser("prepare")
     create.add_argument("--timeout", type=int, default=600)
     sub.add_parser("wait")
+    sub.add_parser("placeholder")
     args = parser.parse_args(argv)
     try:
         if os.getenv("GITHUB_ACTIONS") != "true":
@@ -188,6 +207,8 @@ def main(argv=None):
             cache_metadata(args.require_cloud)
         elif args.command == "prepare":
             prepare(args.timeout)
+        elif args.command == "placeholder":
+            write_placeholder()
         else:
             return wait_for_login()
         return 0
