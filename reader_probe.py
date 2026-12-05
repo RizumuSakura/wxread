@@ -63,7 +63,8 @@ def _describe_progress_endpoint(client, book_id):
     data = payload.get("book") or payload.get("data") or payload
     if isinstance(data, dict):
         print(f"[probe] getProgress.book 位置：{_json(_position(data))}", flush=True)
-        print(f"[probe] getProgress.book keys：{sorted(data.keys())}", flush=True)
+        safe = {key: value for key, value in data.items() if key not in ("appId", "installId", "synckey")}
+        print(f"[probe] getProgress.book 字段：{_json(safe, 400)}", flush=True)
         if "book" in data and isinstance(data["book"], dict):
             print(f"[probe] getProgress.book.book 位置：{_json(_position(data['book']))}", flush=True)
     return data if isinstance(data, dict) else None

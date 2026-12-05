@@ -1,5 +1,6 @@
 """Resolve one book and its own chapter/position from the logged-in reader."""
 import json
+import logging
 import math
 import re
 import time
@@ -11,6 +12,7 @@ from reader_protocol import app_id, encode_id
 
 DEFAULT_BOOK_URL = "https://weread.qq.com/web/reader/8b9329607186dc198b9bdab"
 CATALOG_URL = "https://weread.qq.com/web/book/chapterInfos"
+PROGRESS_URL = "https://weread.qq.com/web/book/getProgress"
 
 
 class BookUnavailableError(RuntimeError):
@@ -82,7 +84,7 @@ def saved_position(progress):
     try:
         uid, offset, percent = progress["chapterUid"], progress["chapterOffset"], progress["progress"]
         if (isinstance(uid, bool) or isinstance(offset, bool) or isinstance(percent, bool)
-                or not isinstance(uid, int) or uid < 0 or not isinstance(offset, int) or offset < 0
+                or not isinstance(uid, int) or not isinstance(offset, int) or offset < 0
                 or not isinstance(percent, (int, float)) or not math.isfinite(percent) or not 0 <= percent <= 100):
             raise ValueError("invalid position")
         return {"chapterUid": uid, "chapterOffset": offset, "progress": percent,
@@ -92,14 +94,42 @@ def saved_position(progress):
         raise BookUnavailableError("没有可完整恢复的原始阅读进度，本轮跳过；请先在客户端打开该书。") from exc
 
 
+def fetch_progress(client, book_id):
+    """Read the account's stored position from the endpoint the reader itself uses.
+
+    The reader page only embeds a position it can resolve. When a phone or an
+    e-ink client last wrote a chapter the web catalog does not contain, the
+    embedded progress degrades to a bare bookId and this endpoint still has the
+    authoritative record.
+    """
+    response = client.get(f"{PROGRESS_URL}?bookId={book_id}")
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise BookUnavailableError("获取阅读进度失败，本轮跳过；请先在客户端打开该书。") from exc
+    book = payload.get("book") if isinstance(payload, dict) else None
+    if not isinstance(book, dict):
+        raise BookUnavailableError("没有可完整恢复的原始阅读进度，本轮跳过；请先在客户端打开该书。")
+    return book
+
+
 def read_position(client, reference):
     _, _, _, book_id, progress = read_reader(client, reference)
-    return book_id, saved_position(progress)
+    try:
+        return book_id, saved_position(progress)
+    except BookUnavailableError:
+        return book_id, saved_position(fetch_progress(client, book_id))
 
 
 def load_context(client, reference, position=None):
     url, reader, info, book_id, progress = read_reader(client, reference)
-    original = saved_position(progress)
+    try:
+        original = saved_position(progress)
+    except BookUnavailableError:
+        original = saved_position(fetch_progress(client, book_id))
+        logging.info("阅读器页面没有位置，已从进度接口取回：章节 %s，偏移 %s，进度 %s%%。",
+                     original["chapterUid"], original["chapterOffset"], original["progress"])
     progress = saved_position(position) if position is not None else original
     try:
         ps = reader["psvts"]
@@ -124,7 +154,12 @@ def load_context(client, reference, position=None):
         wanted = progress["chapterUid"]
         chapter = next((item for item in chapters if str(item.get("chapterUid")) == str(wanted)), None)
         if chapter is None:
-            raise BookUnavailableError("原始阅读章节不在当前目录中，本轮跳过，未改到第一章。")
+            if wanted >= 0:
+                raise BookUnavailableError("原始阅读章节不在当前目录中，本轮跳过，未改到第一章。")
+            # 手机或电子墨水屏客户端写入的虚拟章节不在网页目录里。按原值回写，
+            # 既不改动位置，也不退回第一章。
+            logging.warning("章节 %s 不在网页目录中，按原始位置原值回写。", wanted)
+            chapter = {"chapterUid": wanted, "chapterIdx": 0, "title": ""}
         offset, percent, summary = progress["chapterOffset"], progress["progress"], progress["summary"]
         return BookContext(book_id, str(info.get("title") or book_id), url,
                            int(chapter["chapterUid"]), int(chapter.get("chapterIdx") or 0), offset, percent, summary,

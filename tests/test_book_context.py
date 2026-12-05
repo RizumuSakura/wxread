@@ -85,6 +85,37 @@ class BookContextTests(unittest.TestCase):
             load_context(client, DEFAULT_BOOK_URL)
         client.post.assert_not_called()
 
+    def test_falls_back_to_the_progress_endpoint_when_the_page_has_no_position(self):
+        self.reader["progress"] = {"bookId": "25615385"}
+        client = self.client()
+        page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
+        stored = response({"book": {"chapterUid": -2147473634, "chapterOffset": 0, "progress": 45,
+                                    "appId": "eink-1", "updateTime": 1796110673}})
+        client.get.side_effect = [page, stored]
+        context = load_context(client, DEFAULT_BOOK_URL)
+        self.assertEqual((context.chapter_uid, context.chapter_idx, context.offset), (-2147473634, 0, 0))
+        self.assertEqual(context.progress, 45)
+        self.assertTrue(client.get.call_args.args[0].startswith("https://weread.qq.com/web/book/getProgress"))
+
+    def test_virtual_chapter_keeps_its_own_encoding_in_the_payload(self):
+        self.reader["progress"] = {"bookId": "25615385"}
+        client = self.client()
+        page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
+        stored = response({"book": {"chapterUid": -2147473634, "chapterOffset": 0, "progress": 45}})
+        client.get.side_effect = [page, stored]
+        context = load_context(client, DEFAULT_BOOK_URL)
+        self.assertEqual(context.position(1)["c"], encode_id("-2147473634"))
+        self.assertEqual((context.position(1)["co"], context.position(1)["pr"]), (0, 45))
+
+    def test_missing_page_and_endpoint_position_stops_before_the_catalog(self):
+        self.reader["progress"] = {"bookId": "25615385"}
+        client = self.client()
+        page = response('<script>window.__INITIAL_STATE__=' + json.dumps({"reader": self.reader}) + ';</script>')
+        client.get.side_effect = [page, response({"errCode": -2010, "errMsg": "用户不存在"})]
+        with self.assertRaisesRegex(RuntimeError, "没有可完整恢复"):
+            load_context(client, DEFAULT_BOOK_URL)
+        client.post.assert_not_called()
+
     def test_restore_uses_original_position_with_fresh_page_session(self):
         old = {**self.reader["progress"]["book"], "chapterOffset": 123, "progress": 12.34}
         context = load_context(self.client(), DEFAULT_BOOK_URL, position=old)
