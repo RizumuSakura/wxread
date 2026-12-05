@@ -6,6 +6,7 @@ the encrypted vault.
 """
 import argparse
 import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -106,11 +107,14 @@ def read_pending():
 
 def write_viewer(uid, state):
     template = Path(__file__).with_name("qr_viewer.html").read_text(encoding="utf-8")
-    data_uri = "data:image/png;base64," + base64.b64encode(qr_png(uid)).decode()
+    png = qr_png(uid)
+    data_uri = "data:image/png;base64," + base64.b64encode(png).decode()
     metadata = json.dumps({"repository": state["repository"], "run_id": state["run_id"],
                            "expires_at": state["expires_at"]}, separators=(",", ":"))
     html = template.replace("__QR_DATA_URI__", data_uri).replace("__QR_METADATA__", metadata)
     atomic_private_write(PUBLIC_DIR / "login.html", html.encode())
+    # 同一个 PNG 单独发布一份，运行摘要里直接内联成图片，手机扫一眼即可。
+    atomic_private_write(PUBLIC_DIR / "qr.png", png)
 
 
 PLACEHOLDER_HTML = """<!doctype html>
@@ -120,9 +124,23 @@ PLACEHOLDER_HTML = """<!doctype html>
 """
 
 
+def _expired_png():
+    """A stand-in image for the summary link, so the retired QR never renders again."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (420, 260), "#f4f7fb")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((36, 60, 384, 200), outline="#c8d4e4", width=3)
+    draw.text((150, 122), "QR EXPIRED", fill="#6b7c93")
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def write_placeholder():
-    """Leave a harmless page where the QR used to be, so the public link dies with it."""
+    """Leave a harmless page and image where the QR used to be, so the public link dies with it."""
     atomic_private_write(PUBLIC_DIR / "login.html", PLACEHOLDER_HTML.encode())
+    atomic_private_write(PUBLIC_DIR / "qr.png", _expired_png())
 
 
 def prepare(timeout=600):

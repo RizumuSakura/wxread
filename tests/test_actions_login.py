@@ -102,15 +102,20 @@ class CloudLoginTests(unittest.TestCase):
         self.assertNotIn("__QR_DATA_URI__", html)
         self.assertNotIn("__QR_METADATA__", html)
         self.assertIn(str(state["run_id"]), html)
-        self.assertEqual({item.name for item in self.public.iterdir()}, {"login.html"})
+        self.assertEqual({item.name for item in self.public.iterdir()}, {"login.html", "qr.png"})
+        self.assertTrue((self.public / "qr.png").read_bytes().startswith(b"\x89PNG"))
         self.assertFalse(self.private.exists())
 
     def test_placeholder_replaces_the_qr_once_the_run_ends(self):
         actions_login.prepare()
+        qr = (self.public / "qr.png").read_bytes()
         actions_login.write_placeholder()
         html = (self.public / "login.html").read_text(encoding="utf-8")
         self.assertIn("本次二维码已结束", html)
         self.assertNotIn("data:image/png;base64,", html)
+        expired = (self.public / "qr.png").read_bytes()
+        self.assertTrue(expired.startswith(b"\x89PNG"))
+        self.assertNotEqual(expired, qr)
 
     def test_confirmed_login_saves_encrypted_vault_and_cookie_state(self):
         actions_login.prepare()

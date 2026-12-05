@@ -62,7 +62,7 @@ jobs:
         id: prepare
         run: python actions_login.py prepare
 
-      - name: Publish the QR page on GitHub Pages
+      - name: Publish the QR on GitHub Pages
         id: publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -70,37 +70,46 @@ jobs:
           set -euo pipefail
           page="$(mktemp -d)"
           cp .state/qr-public/login.html "$page/index.html"
+          cp .state/qr-public/qr.png "$page/qr.png"
           : > "$page/.nojekyll"
           cd "$page"
           git init -q -b gh-pages
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              add index.html .nojekyll
+              add index.html qr.png .nojekyll
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "Publish the QR page for run ${GITHUB_RUN_ID}"
+              commit -q -m "Publish the QR for run ${GITHUB_RUN_ID}"
           git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+
           url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "在线二维码：$url" >> "$GITHUB_STEP_SUMMARY"
+          image="${url}qr.png?run=${GITHUB_RUN_ID}"
 
-      - name: Keep the QR artifact for offline use
-        id: qr
-        uses: actions/upload-artifact@v7
-        with:
-          name: wxread-login-qr
-          path: .state/qr-public/login.html
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
+          # Pages takes a moment to rebuild; wait for the new image before pointing at it.
+          for _ in $(seq 1 24); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' -L "$image" || true)"
+            if [ "$code" = "200" ]; then break; fi
+            sleep 5
+          done
+
+          {
+            echo "## 扫码登录"
+            echo
+            echo "用微信读书 App 扫这张图，有效期 10 分钟："
+            echo
+            echo "![扫码登录二维码](${image})"
+            echo
+            echo "图片没显示就直接打开页面：[${url}](${url})"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "二维码已上线：$url" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Wait for QR login
         id: wait
         run: python actions_login.py wait
 
-      - name: Retire the published QR page
-        if: ${{ always() }}
+      - name: Retire the published QR
+        if: ${{ steps.wait.outputs.authenticated == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         continue-on-error: true
@@ -109,15 +118,16 @@ jobs:
           python actions_login.py placeholder
           page="$(mktemp -d)"
           cp .state/qr-public/login.html "$page/index.html"
+          cp .state/qr-public/qr.png "$page/qr.png"
           : > "$page/.nojekyll"
           cd "$page"
           git init -q -b gh-pages
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              add index.html .nojekyll
+              add index.html qr.png .nojekyll
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -q -m "Retire the QR page for run ${GITHUB_RUN_ID}"
+              commit -q -m "Retire the QR for run ${GITHUB_RUN_ID}"
           git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
 
       - name: Save cloud login state

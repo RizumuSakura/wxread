@@ -27,31 +27,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.login["jobs"]["login"]["environment"], "AutoRead")
         self.assertEqual(self.reading["jobs"]["deploy"]["environment"], "AutoRead")
 
-    def test_qr_page_is_published_online_before_waiting_and_retired_after(self):
+    def test_qr_is_published_online_before_waiting_and_retired_after(self):
         steps = self.login["jobs"]["login"]["steps"]
         names = [step.get("name", "") for step in steps]
         publish = next(i for i, step in enumerate(steps) if step.get("id") == "publish")
         wait = next(i for i, step in enumerate(steps) if step.get("id") == "wait")
-        retire = next(i for i, step in enumerate(steps) if step.get("name") == "Retire the published QR page")
+        retire = next(i for i, step in enumerate(steps) if step.get("name") == "Retire the published QR")
         self.assertLess(publish, wait)
         self.assertLess(wait, retire)
         self.assertIn("GITHUB_TOKEN", steps[publish]["env"])
         self.assertIn("gh-pages", steps[publish]["run"])
+        self.assertIn("qr.png", steps[publish]["run"])
         self.assertIn("$GITHUB_STEP_SUMMARY", steps[publish]["run"])
-        self.assertEqual(steps[retire]["if"], "${{ always() }}")
+        # The summary shows the QR itself, so no attachment has to be downloaded.
+        self.assertIn("![扫码登录二维码]", steps[publish]["run"])
+        self.assertEqual(steps[retire]["if"], "${{ steps.wait.outputs.authenticated == 'true' }}")
         self.assertNotIn("加密", " ".join(names))
         self.assertEqual(self.login["permissions"], {"contents": "write"})
 
-    def test_public_artifact_only_includes_the_qr_page(self):
+    def test_no_public_artifact_or_download_path_remains(self):
         steps = self.login["jobs"]["login"]["steps"]
-        uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
-        self.assertEqual(len(uploads), 1)
-        for step in uploads:
-            self.assertEqual(step["with"]["path"].splitlines(), [".state/qr-public/login.html"])
-            self.assertEqual(step["with"]["retention-days"], "1")
-            self.assertNotIn("login.key", step["with"]["path"])
-        self.assertLess(next(i for i, item in enumerate(steps) if item.get("id") == "qr"),
-                        next(i for i, item in enumerate(steps) if item.get("id") == "wait"))
+        self.assertEqual([step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")], [])
+        self.assertNotIn("download-artifact", yaml.dump(self.login))
+        self.assertNotIn("wxread-login-qr", yaml.dump(self.login))
 
     def test_user_inputs_are_passed_through_environment_not_shell_source(self):
         for definition in (self.login, self.reading):

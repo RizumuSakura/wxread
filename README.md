@@ -24,11 +24,11 @@
 ## 2. 扫码登录 / Cookie 失效后续期
 
 1. **Actions → 扫码登录 → Run workflow**，选择 `main`。
-2. 等到 **Publish the QR page on GitHub Pages** 完成，页面地址会写进本次运行的摘要（默认 `https://<owner>.github.io/<repo>/`）。
-3. 手机打开这个地址，二维码直接显示，用微信扫一扫并在手机上确认。
+2. 等 **Publish the QR on GitHub Pages** 这一步变绿：二维码会直接显示在本次运行的摘要（Summary）里，用手机扫那张图即可；也可以点摘要里的链接打开页面扫。
+3. 手机微信读书 App 扫一扫，然后在手机上确认登录。
 4. 等待 **Save cloud login state** 成功。后续任务自动使用保存的 Cookie。
 
-二维码不再加密：页面里只有本次运行的一次性二维码，没有 Cookie、没有口令。等待上限 10 分钟，运行结束后页面会被替换成「本次二维码已结束」，避免链接一直挂着可用二维码。登录态本身仍以 AES-GCM 密文存在 Actions Cache，缓存命名只由仓库决定。
+二维码不再加密：运行摘要里直接内联本次运行的一次性二维码（`qr.png`），页面里也只有它，没有 Cookie、没有口令。等待上限 10 分钟，登录成功后摘要图会换成「二维码已过期」、页面换成「本次二维码已结束」，避免链接一直挂着可用二维码。登录态本身仍以 AES-GCM 密文存在 Actions Cache，缓存命名只由仓库决定。
 
 ## 3. 读哪本书
 
@@ -121,9 +121,9 @@ https://weread.qq.com/web/reader/8b9329607186dc198b9bdab
 | 问题 | 处理 |
 | --- | --- |
 | Cookie 失效 | 重新运行“扫码登录”，确认缓存保存成功 |
-| 二维码打不开 | 等 **Publish the QR page on GitHub Pages** 完成；首次启用 Pages 约需 1 分钟构建，期间链接还是旧页面 |
+| 二维码打不开 | 等 **Publish the QR on GitHub Pages** 变绿；Pages 首次构建约需 1 分钟，该步骤会轮询到新图上线才结束 |
 | 页面显示「本次二维码已结束」 | 二维码只在运行期间有效；重新触发“扫码登录”即可 |
-| 打不开 `*.github.io` | 手机网络拦截了 Pages；改用附件的 `login.html`（同样内嵌二维码） |
+| 打不开 `*.github.io` | 手机网络拦截了 Pages；换 Wi-Fi 或直接用电脑打开摘要页扫码 |
 | 一直 Queued | 检查是否有同账号任务运行中或环境待审批 |
 | READ_NUM 不生效 | 检查 Variables、本次覆盖值和 `check_auth` 是否勾选 |
 | 书籍打不开 | `book_url` 用阅读器链接或数字 bookId，查看 Run reading task 步骤的错误 |
