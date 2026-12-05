@@ -1,5 +1,5 @@
 name: wxread
-run-name: ${{ inputs.check_auth && '仅验证登录续期' || '固定书籍阅读' }}
+run-name: ${{ inputs.debug && '阅读器诊断' || (inputs.check_auth && '仅验证登录续期' || '固定书籍阅读') }}
 
 on:
   schedule:
@@ -27,6 +27,10 @@ on:
         default: ''
       skip_push:
         description: 仅本次不发送通知（测试时可勾选）
+        type: boolean
+        default: false
+      debug:
+        description: 只读诊断：打印阅读器上下文结构并退出（不阅读、不推送）
         type: boolean
         default: false
 
@@ -125,6 +129,7 @@ jobs:
           READ_NUM: ${{ inputs.read_num || vars.READ_NUM }}
           WXREAD_CHECK_AUTH: ${{ inputs.check_auth }}
           WXREAD_SKIP_PUSH: ${{ inputs.skip_push }}
+          WXREAD_DEBUG_READER: ${{ inputs.debug }}
           PUSH_METHOD: ${{ secrets.PUSH_METHOD }}
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           WXPUSHER_SPT: ${{ secrets.WXPUSHER_SPT }}
@@ -134,6 +139,9 @@ jobs:
         run: |
           if [ "$WXREAD_SKIP_PUSH" = "true" ]; then
             export PUSH_METHOD=""
+          fi
+          if [ "$WXREAD_DEBUG_READER" = "true" ]; then
+            exec python main.py --describe-reader
           fi
           if [ "$WXREAD_CHECK_AUTH" = "true" ]; then
             exec python main.py --check-auth

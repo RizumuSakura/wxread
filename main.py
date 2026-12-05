@@ -14,6 +14,7 @@ from book_context import CATALOG_URL, load_context, saved_position
 from config import headers, cookies, READ_NUM, BOOK_URL, PUSH_METHOD
 from log_utils import setup_logging
 from push import push
+import reader_probe
 from reader_protocol import encode_data, cal_hash
 from weread_session import WeReadSession
 
@@ -209,11 +210,17 @@ def run_reading(client, refresh_print, reference=None, count=None):
     return run_single_book(client, refresh_print, reference, count)
 
 
-def main(check_auth=False, book_url=None, read_num=None):
+def main(check_auth=False, book_url=None, read_num=None, describe=False):
     refresh_print = setup_logging()
     client = None
     try:
         client = WeReadSession(headers, cookies)
+        if describe:
+            try:
+                refresh_cookie(client)
+            except RuntimeError as exc:
+                logging.warning("续期未成功，继续按当前 Cookie 诊断：%s", exc)
+            return reader_probe.run(client, book_url or BOOK_URL)
         if check_auth:
             refresh_cookie(client)
             logging.info("登录续期检查通过，未执行阅读或消息推送。")
@@ -246,5 +253,6 @@ if __name__ == "__main__":
     parser.add_argument("--check-auth", action="store_true", help="仅检查登录续期，不执行阅读或推送")
     parser.add_argument("--book-url", help="阅读器链接或数字 bookId；默认使用 WXREAD_BOOK_URL 或《被讨厌的勇气》")
     parser.add_argument("--read-num", type=int, help=f"本次真实等待周期数（1–{MAX_READ_NUM}），默认 READ_NUM")
+    parser.add_argument("--describe-reader", action="store_true", help="只读诊断：打印阅读器上下文结构，不提交阅读记录")
     args = parser.parse_args()
-    raise SystemExit(main(args.check_auth, args.book_url, args.read_num))
+    raise SystemExit(main(args.check_auth, args.book_url, args.read_num, args.describe_reader))
