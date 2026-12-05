@@ -46,16 +46,16 @@ def _describe_progress_endpoint(client, book_id):
         response = client.get(f"{PROGRESS_ENDPOINT}?bookId={book_id}")
     except Exception as exc:  # noqa: BLE001 - 诊断只需要看到失败原因
         print(f"[probe] getProgress 报错：{type(exc).__name__}: {exc}", flush=True)
-        return
+        return None
     print(f"[probe] getProgress HTTP {response.status_code}", flush=True)
     try:
         payload = response.json()
     except ValueError:
         print(f"[probe] getProgress 非 JSON：{(response.text or '')[:120]}", flush=True)
-        return
+        return None
     if not isinstance(payload, dict):
         print(f"[probe] getProgress 顶层类型：{type(payload).__name__}", flush=True)
-        return
+        return None
     print(f"[probe] getProgress keys：{sorted(payload.keys())}", flush=True)
     for key in ("errCode", "errMsg", "synckey"):
         if key in payload:
@@ -63,8 +63,43 @@ def _describe_progress_endpoint(client, book_id):
     data = payload.get("book") or payload.get("data") or payload
     if isinstance(data, dict):
         print(f"[probe] getProgress.book 位置：{_json(_position(data))}", flush=True)
+        print(f"[probe] getProgress.book keys：{sorted(data.keys())}", flush=True)
         if "book" in data and isinstance(data["book"], dict):
             print(f"[probe] getProgress.book.book 位置：{_json(_position(data['book']))}", flush=True)
+    return data if isinstance(data, dict) else None
+
+
+def _describe_catalog(client, book_id, wanted_uid):
+    response = client.post(book_context.CATALOG_URL, {"bookIds": [book_id]})
+    print(f"[probe] chapterInfos HTTP {response.status_code}", flush=True)
+    try:
+        records = response.json()
+    except ValueError:
+        print("[probe] chapterInfos 非 JSON", flush=True)
+        return
+    if isinstance(records, dict):
+        print(f"[probe] chapterInfos keys：{sorted(records.keys())}", flush=True)
+        if "data" in records:
+            records = records["data"]
+    records = [records] if isinstance(records, dict) else records
+    if not isinstance(records, list):
+        print(f"[probe] chapterInfos 类型：{type(records).__name__}", flush=True)
+        return
+    for record in records:
+        if not isinstance(record, dict) or str(record.get("bookId")) != str(book_id):
+            continue
+        chapters = record.get("updated") or record.get("chapterInfos") or record.get("chapters") or []
+        print(f"[probe] 目录章节数：{len(chapters)}，record keys：{sorted(record.keys())}", flush=True)
+        uids = []
+        for chapter in chapters:
+            uid = chapter.get("chapterUid")
+            uids.append(uid)
+            if len(uids) <= 3:
+                print(f"[probe] 章节样例：uid={uid} idx={chapter.get('chapterIdx')} title={str(chapter.get('title'))[:24]}", flush=True)
+        print(f"[probe] 目录 uid 列表：{_json(uids, 700)}", flush=True)
+        print(f"[probe] 目标 uid {wanted_uid} 是否在目录：{wanted_uid in uids}", flush=True)
+        return
+    print("[probe] 目录里没有这本书", flush=True)
 
 
 def run(client, reference):
@@ -79,19 +114,18 @@ def run(client, reference):
     state, _ = json.JSONDecoder().raw_decode(response.text[marker.end():])
     print(f"[probe] state keys：{sorted(state.keys())[:40]}", flush=True)
     reader = state.get("reader") or {}
-    print(f"[probe] reader keys：{sorted(reader.keys())}", flush=True)
     print(f"[probe] reader.progress 类型：{type(reader.get('progress')).__name__}", flush=True)
     print(f"[probe] reader.progress：{_json(_position(reader.get('progress')))}", flush=True)
-    print(f"[probe] reader.lastProgressPayload：{_json(_position(reader.get('lastProgressPayload')))}", flush=True)
-    print(f"[probe] reader.infiniteInfo：{_json(_position(reader.get('infiniteInfo')), 160)}", flush=True)
     print(f"[probe] reader.currentChapter：{_json(_position(reader.get('currentChapter')), 200)}", flush=True)
     print(f"[probe] reader.currentSectionIdx：{_json(reader.get('currentSectionIdx'))}", flush=True)
     print(f"[probe] psvts 有无：{bool(reader.get('psvts'))}，token 有无：{bool(reader.get('token'))}", flush=True)
     info = reader.get("bookInfo") or {}
+    print(f"[probe] bookInfo keys：{sorted(info.keys())}", flush=True)
     print(f"[probe] bookInfo.finished：{_json(info.get('finished'))}，finishReading：{_json(info.get('finishReading'))}", flush=True)
     print(f"[probe] chapterInfos 数量：{len(reader.get('chapterInfos') or [])}", flush=True)
     book = state.get("book") or {}
     if isinstance(book, dict) and book:
         print(f"[probe] state.book：{_json(_position(book), 240)}", flush=True)
-    _describe_progress_endpoint(client, str(info.get("bookId") or reference))
+    live = _describe_progress_endpoint(client, str(info.get("bookId") or reference))
+    _describe_catalog(client, str(info.get("bookId") or reference), (live or {}).get("chapterUid"))
     return 0
