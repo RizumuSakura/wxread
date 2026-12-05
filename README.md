@@ -1,4 +1,4 @@
-﻿# wxread
+# wxread
 
 在 **GitHub Actions** 上每天为**一本书**提交真实等待的阅读时长：默认《被讨厌的勇气》（bookId `25615385`），每天 `READ_NUM=240` 段，每段真实等待 30 秒，合计约 2 小时。
 
@@ -10,7 +10,7 @@
 
 | Secret | 用途 |
 | --- | --- |
-| `WXREAD_QR_PASSWORD` | 二维码查看口令，至少 20 位；保管好，不要随意更换 |
+| `WXREAD_QR_PASSWORD` | 登录态加密口令，至少 20 位；保管好，不要随意更换 |
 
 可选 **Settings → Secrets and variables → Actions → Variables**：
 
@@ -24,11 +24,11 @@
 ## 2. 扫码登录 / Cookie 失效后续期
 
 1. **Actions → 扫码登录 → Run workflow**，选择 `main`。
-2. 等待 **Publish encrypted QR viewer** 完成，下载 `wxread-login-qr` 附件。
-3. 解压，用浏览器打开 `login.html`，输入二维码查看口令后用微信扫码。
+2. 等到 **Publish the QR page on GitHub Pages** 完成，页面地址会写进本次运行的摘要（默认 `https://<owner>.github.io/<repo>/`）。
+3. 手机打开这个地址，二维码直接显示，用微信扫一扫并在手机上确认。
 4. 等待 **Save cloud login state** 成功。后续任务自动使用保存的 Cookie。
 
-二维码等待上限为 10 分钟，过期重新运行。登录态以 AES-GCM 密文存在 Actions Cache，缓存命名只由仓库决定，不含口令派生信息。
+二维码不再加密：页面里只有本次运行的一次性二维码，没有 Cookie、没有口令。等待上限 10 分钟，运行结束后页面会被替换成「本次二维码已结束」，避免链接一直挂着可用二维码。登录态本身仍以 AES-GCM 密文存在 Actions Cache，缓存命名只由仓库决定。
 
 ## 3. 读哪本书
 
@@ -121,7 +121,9 @@ https://weread.qq.com/web/reader/8b9329607186dc198b9bdab
 | 问题 | 处理 |
 | --- | --- |
 | Cookie 失效 | 重新运行“扫码登录”，确认缓存保存成功 |
-| 没生成二维码附件 | 等 Publish 步骤完成；检查 `AutoRead` 口令配置 |
+| 二维码打不开 | 等 **Publish the QR page on GitHub Pages** 完成；首次启用 Pages 约需 1 分钟构建，期间链接还是旧页面 |
+| 页面显示「本次二维码已结束」 | 二维码只在运行期间有效；重新触发“扫码登录”即可 |
+| 打不开 `*.github.io` | 手机网络拦截了 Pages；改用附件的 `login.html`（同样内嵌二维码） |
 | 一直 Queued | 检查是否有同账号任务运行中或环境待审批 |
 | READ_NUM 不生效 | 检查 Variables、本次覆盖值和 `check_auth` 是否勾选 |
 | 书籍打不开 | `book_url` 用阅读器链接或数字 bookId，查看 Run reading task 步骤的错误 |
