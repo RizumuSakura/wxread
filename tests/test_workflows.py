@@ -7,6 +7,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _cron_minutes_of_day(cron: str) -> int:
+    """把 UTC cron 的「时:分」换成当天 CST 的分钟数（UTC+8，无夏令时）。"""
+    minute, hour = (int(part) for part in cron.split()[:2])
+    return ((hour * 60 + minute) + 8 * 60) % (24 * 60)
+
+
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.reading = yaml.load((ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
@@ -77,9 +83,40 @@ class WorkflowTests(unittest.TestCase):
         self.assertFalse(any(item.get("uses", "").startswith("./.github/actions/") for item in steps))
         self.assertFalse((ROOT / ".github/actions/reading").exists())
 
-    def test_schedule_is_pinned_for_a_late_github_queue(self):
-        self.assertEqual([item["cron"] for item in self.reading["on"]["schedule"]], ["47 8 * * *"])
+    def test_schedule_is_redundant_because_the_queue_is_unreliable(self):
+        self.assertEqual(
+            [item["cron"] for item in self.reading["on"]["schedule"]],
+            ["17 3 * * *", "17 12 * * *", "17 18 * * *"],
+        )
         self.assertEqual(self.reading["concurrency"]["group"], "wxread-session-${{ github.repository }}")
+
+    def test_three_crons_cover_the_observed_queue_delay_without_a_gap(self):
+        """延迟 0–26 小时之间，每晚至少有一条 cron 落在可接受的到达区间。"""
+        arrivals = [_cron_minutes_of_day(item["cron"]) for item in self.reading["on"]["schedule"]]
+        for delay_minutes in range(0, 27 * 60, 5):
+            reaches = [
+                (arrival + delay_minutes) % (24 * 60) for arrival in arrivals
+            ]
+            self.assertTrue(
+                any(minute >= 19 * 60 + 30 or minute < 5 * 60 for minute in reaches),
+                f"延迟 {delay_minutes} 分钟时，三条 cron 都没落在 19:30–05:00（CST）",
+            )
+
+    def test_a_second_scheduled_run_of_the_same_night_is_skipped(self):
+        steps = self.reading["jobs"]["deploy"]["steps"]
+        day = next(item for item in steps if item.get("id") == "day")
+        restore = next(item for item in steps if item.get("id") == "done")
+        reading = next(item for item in steps if item.get("name", "").startswith("Run reading task"))
+        mark = next(item for item in steps if item.get("name") == "Save tonight's reading marker")
+        self.assertIn("TZ=Asia/Shanghai", day["run"])
+        # 手动运行不受标记影响，只有定时触发才去重。
+        self.assertEqual(restore["if"], "${{ github.event_name == 'schedule' }}")
+        self.assertEqual(restore["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
+        self.assertLess(steps.index(day), steps.index(restore))
+        self.assertLess(steps.index(restore), steps.index(reading))
+        self.assertLess(steps.index(reading), steps.index(mark))
+        self.assertEqual(mark["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
+        self.assertIn("steps.done.outputs.cache-hit != 'true'", reading["if"])
 
     def test_long_wait_is_split_into_its_own_job_before_the_reading_job(self):
         window = self.reading["jobs"]["window"]
@@ -110,7 +147,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(gate["run"], "python start_window.py")
         self.assertEqual(gate["env"], {"WXREAD_FORCE_WINDOW": "${{ inputs.force }}"})
         reading = next(item for item in steps if item.get("name", "").startswith("Run reading task"))
-        self.assertEqual(reading["if"], "${{ steps.gate.outputs.window_ok == 'true' }}")
+        self.assertEqual(
+            reading["if"],
+            "${{ steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}",
+        )
         self.assertLess(steps.index(gate), steps.index(reading))
         self.assertTrue((ROOT / "start_window.py").is_file())
 

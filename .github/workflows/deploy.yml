@@ -3,10 +3,17 @@ run-name: ${{ inputs.debug && '阅读器诊断' || (inputs.check_auth && '仅验
 
 on:
   schedule:
-    # 16:47 Asia/Shanghai。GitHub 的 schedule 队列实测会延迟 4–7.5 小时，
-    # cron 只负责"早到"，真正的启动时刻由 start_window.py 钉到 01:00:00。
-    # 延迟后的到达时刻：20:44–00:17（CST），都在 01:00 之前。
-    - cron: '47 8 * * *'
+    # GitHub 的 schedule 队列只保证"最终会到"，不保证什么时候到：实测延迟 2–21 小时，
+    # 偶尔整晚不投递。一条 cron 的到达时刻是随机的，所以用三条把延迟区间切成互相重叠的
+    # 几段——任意一条落到 19:30–05:00（CST）就算这晚触发成功，真正的启动时刻仍由
+    # start_window.py 钉到 01:00:00。
+    #   11:17 CST 覆盖迟到  8.2–17.7 小时
+    #   20:17 CST 覆盖迟到 -0.8– 8.7 小时
+    #   02:17 CST 覆盖迟到 17.2–26.7 小时
+    # 多条同时落到同一晚时，靠 deploy job 里的「今晚已读过」缓存标记只读一次。
+    - cron: '17 3 * * *'
+    - cron: '17 12 * * *'
+    - cron: '17 18 * * *'
   workflow_dispatch:
     inputs:
       force:
@@ -58,7 +65,7 @@ jobs:
           python-version: '3.12'
       - name: Sleep until the handoff point
         id: gate
-        # 最长睡 240 分钟（start_window.MAX_WAIT_SECONDS），再留出对时误差。
+        # 最长睡 300 分钟（start_window.MAX_WAIT_SECONDS），再留出对时误差。
         timeout-minutes: 320
         env:
           WXREAD_FORCE_WINDOW: ${{ inputs.force }}
@@ -121,8 +128,22 @@ jobs:
           WXREAD_FORCE_WINDOW: ${{ inputs.force }}
         run: python start_window.py
 
+      # 三条 cron 可能在同一晚各投递一次，这里记下"今晚已经读过"，让后来的那次空转返回。
+      # 只在定时触发时生效：手动运行永远照用户的意图执行。
+      - name: Date the reading run in CST
+        id: day
+        run: echo "day=$(TZ=Asia/Shanghai date +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore tonight's reading marker
+        id: done
+        if: ${{ github.event_name == 'schedule' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: .state/read-done
+          key: wxread-done-${{ steps.day.outputs.day }}
+
       - name: Run reading task or renewal-only check
-        if: ${{ steps.gate.outputs.window_ok == 'true' }}
+        if: ${{ steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
         timeout-minutes: 215
         env:
           WXREAD_BOOK_URL: ${{ inputs.book_url || vars.WXREAD_BOOK_URL }}
@@ -157,6 +178,20 @@ jobs:
             .state/cookies.enc
             .state/device.json
           key: ${{ steps.cache.outputs.cache_key }}
+
+      - name: Mark tonight as read
+        if: ${{ github.event_name == 'schedule' && success() && steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p .state
+          date -u +%FT%TZ > .state/read-done
+
+      - name: Save tonight's reading marker
+        if: ${{ github.event_name == 'schedule' && success() && steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .state/read-done
+          key: wxread-done-${{ steps.day.outputs.day }}
 
   keepalive-job:
     name: Keepalive Workflow
