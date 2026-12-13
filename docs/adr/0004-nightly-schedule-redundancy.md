@@ -46,7 +46,9 @@
 
 - 外部定时器：cron-job.org 每天 00:50 CST 用 `workflow_dispatch` 触发同一条 deploy.yml。00:50 到达时已过交棒点，window job 立即交棒，deploy 的 gate 再把开始时刻对齐到 01:00:00——不再依赖 GitHub 队列何时排队。
 - 去重从"读完再记"改成"过闸先记"：`Claim tonight before reading` 在 reading 之前写 `wxread-done-<CST 日期>` 并立即 `cache/save`。晚到的那次在 restore 阶段就命中标记，直接空转，不再各读两小时。
-- 代价：认领之后若阅读中途失败，当晚不会自动重试（缓存删除需要额外权限与步骤）；需要补读时勾 `force`。
+- 失败不再丢整晚：`Release tonight's claim after a failure`（`if: failure()`）用 `DELETE /repos/{repo}/actions/caches/{id}` 删掉当天的 `wxread-done-<日期>`，deploy job 因此加上 `permissions: {contents: read, actions: write}`。删成功后当晚后续运行会重新认领并重读——代价是可能多读一次，收益是不会因为一次抖动整晚为 0；删标记失败只打印状态码，不改变运行结论。
 - `github.event_name == 'schedule'` 的条件全部去掉：dispatch 与 cron 共用同一套标记，只有 `force` 绕开。
 
-证据：cron-job.org 的测试运行在 2026-12-13 15:32 CST 打进来，GitHub 出现 `workflow_dispatch` 运行，日志为 `当前 2026-12-13 15:32:16（CST）距离最近的 01:00:00 超过 300 分钟，跳过本次运行，等待下一次定时任务。`——白天到达按预期跳过，当晚 00:50 会走交棒分支。- 失败不再丢整晚：`Release tonight's claim after a failure`（`if: failure()`）用 `DELETE /repos/{repo}/actions/caches/{id}` 删掉当天的 `wxread-done-<日期>`，deploy job 因此加上 `permissions: {contents: read, actions: write}`。删成功后当晚后续运行会重新认领并重读——代价是可能多读一次，收益是不会因为一次抖动整晚为 0。删标记失败只打印状态码，不改变运行结论。
+证据：cron-job.org 的测试运行在 2026-12-13 15:32 CST 打进来，GitHub 出现 `workflow_dispatch` 运行，日志为 `当前 2026-12-13 15:32:16（CST）距离最近的 01:00:00 超过 300 分钟，跳过本次运行，等待下一次定时任务。`——白天到达按预期跳过，当晚 00:50 会走交棒分支。
+
+缓存删除路径已实测：`gh api repos/RizumuSakura/wxread/actions/caches?key=wxread-done-2026-12-13` 命中 12-13 那次读完留下的标记（id 12027781864），`DELETE .../caches/12027781864` 返回 204，再查为 0 条。
