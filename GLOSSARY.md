@@ -15,7 +15,7 @@
 | 云端口令 | `WXREAD_QR_PASSWORD`、`cloud_crypto.password()` | ≥20 位，参与 AES-GCM KDF；不再参与 cache key |
 | 二维码 / QR | `actions_login.write_viewer()`、`qr_viewer.html`、`qr.png` | 本次运行的一次性登录二维码；直接内联进运行摘要并发布到 `gh-pages`，不加密、不留附件 |
 | 虚拟章节 | `book_context.PROGRESS_URL`、`map_percent_to_chapter()` | 电子墨水屏客户端写入的负 `chapterUid`（如 `-2147473634`），不在网页目录里；按原值回写，只借用目录章节做日志标题 |
-| 今晚已读标记 | `.github/workflows/deploy.yml`、`wxread-done-<CST 日期>` | 三条 cron 可能在同一晚各投递一次，缓存标记保证每晚只读一次；手动触发不受限 |
+| 今晚已读标记 | `.github/workflows/deploy.yml`、`wxread-done-<CST 日期>` | 几条 cron 可能在同一晚各投递一次，缓存标记保证每晚只读一次；手动触发不受限 |
 | 阅读器诊断 | `reader_probe.py`、`main.py --describe-reader`、`inputs.debug` | 只读转储阅读器状态与进度接口结构，用来核对「网页不返回位置」这类线上问题 |
 | 检查点 / checkpoint | ~~`progress_guard.checkpoint()`~~ | 已移除；现在只有运行结束时的 cache save |
 | 书架循环 | ~~`weread_shelf`~~ | 已移除；曾用官方 Skill `/shelf/sync` 循环多本书 |

@@ -131,7 +131,7 @@ jobs:
           WXREAD_FORCE_WINDOW: ${{ inputs.force }}
         run: python start_window.py
 
-      # 三条 cron 可能在同一晚各投递一次，这里记下"今晚已经读过"，让后来的那次空转返回。
+      # 几条 cron 可能在同一晚各投递一次，这里记下"今晚已经读过"，让后来的那次空转返回。
       # 只在定时触发时生效：手动运行永远照用户的意图执行。
       - name: Date the reading run in CST
         id: day

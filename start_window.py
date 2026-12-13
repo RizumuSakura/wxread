@@ -1,10 +1,10 @@
-﻿"""Hold the scheduled run until exactly 01:00 Asia/Shanghai.
+"""Hold the scheduled run until exactly 01:00 Asia/Shanghai.
 
-GitHub 的 schedule 队列没有准时保证：同一仓库实测会被推迟 2–21 小时，偶尔整晚不投递，
-所以时间不能交给 cron 表达，只能分两步钉死：
+GitHub 的 schedule 队列没有准时保证：同一仓库 2026-11 至 12 实测被推迟 0.2–8.9 小时
+（中位数约 2.6 小时），偶尔整晚不投递，所以时间不能交给 cron 表达，只能分两步钉死：
 
-    window job  deploy.yml 里的三条 cron（11:17 / 20:17 / 02:17 CST）互相重叠，
-                覆盖 2–21 小时的延迟；只要有一条到达落在 19:30–05:00（CST）即可：
+    window job  deploy.yml 里的四条 cron（11:17 / 17:47 / 20:17 / 02:17 CST）互相重叠，
+                覆盖 0–26.7 小时的延迟；只要有一条到达落在 19:30–05:00（CST）即可：
                  └─ 睡到 00:30 就交棒（WXREAD_WAKE_LEAD_SECONDS=1800），
                     只吸走长等待，不占用阅读 job 的 6 小时上限。
 
