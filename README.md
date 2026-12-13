@@ -126,6 +126,16 @@ https://weread.qq.com/web/reader/8b9329607186dc198b9bdab
 - **会话续期**：Cookie 轮换成功即落盘；续期失败回滚到旧 Cookie，不丢可用登录态。
 - **不再有进度保护记录**：早期版本的 `pending_progress` 恢复记录、云端检查点与 `abandon` 出口已整体移除，日志里也不会再出现"无法确认变更来源"。
 
+### 阅读器诊断
+
+网页阅读器的 `reader.progress` 有时只返回 `{"bookId": …}`（典型场景：在电子墨水屏客户端读过，进度被写成负的虚拟章节）。这时脚本会回落到 `GET /web/book/getProgress` 取位置，并按原值回写。要核对线上到底返回了什么，勾选 **debug** 手动运行一次：
+
+```
+python main.py --describe-reader
+```
+
+它只打印结构（`progress`、`lastProgressPayload`、`currentChapter`、`psvts`/`token` 有无、目录章节数与进度接口返回），不打印 Cookie、Token 或正文，也不写任何服务端状态。
+
 ## 故障排查
 
 | 问题 | 处理 |

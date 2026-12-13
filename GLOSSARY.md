@@ -9,11 +9,14 @@
 | 快照位置 | `book_context.BookContext.position()` | 进入书籍时读到的 `chapterUid`/`chapterOffset`/小数百分比；每段提交都用它，脚本从不推进 |
 | 原始进度 | `book_context.saved_position(progress)` | 从阅读器状态里取出的 `progress` 字段（含 `summary`/`appId`/`updateTime`），用于重建上下文 |
 | 上下文 / context | `book_context.load_context()` | `BookContext` 实例：书籍、章节、位置、`ps`/`pc`、`token` |
-| synckey | `main.read_periods`、`SYNCKEY_REPAIR_LIMIT` | 阅读接口成功响应里的同步键；缺失视为未确认，走 `chapterInfos` 修复 |
+| synckey | `main.read_periods` | 阅读接口成功响应里的同步键；原始位置不在网页目录时服务端不回它，只记一条警告，时长照常计入 |
 | 续期 / renewal | `weread_session.WeReadSession.renew()` | 用 `wr_rt` 刷新 `wr_skey`；失败回滚 Cookie，成功立即落盘 |
 | 登录态 / login state | `login_store`、`.state/login.enc` | `{version, cookies, headers}`，AES-GCM（`cloud_crypto`）或本地 Fernet 加密 |
 | 云端口令 | `WXREAD_QR_PASSWORD`、`cloud_crypto.password()` | ≥20 位，参与 AES-GCM KDF；不再参与 cache key |
-| 二维码查看页 | `actions_login.write_viewer()`、`qr_viewer.html` | 加密二维码的静态 HTML，作为 artifact 上传，1 天保留 |
+| 二维码 / QR | `actions_login.write_viewer()`、`qr_viewer.html`、`qr.png` | 本次运行的一次性登录二维码；直接内联进运行摘要并发布到 `gh-pages`，不加密、不留附件 |
+| 虚拟章节 | `book_context.PROGRESS_URL`、`map_percent_to_chapter()` | 电子墨水屏客户端写入的负 `chapterUid`（如 `-2147473634`），不在网页目录里；按原值回写，只借用目录章节做日志标题 |
+| 今晚已读标记 | `.github/workflows/deploy.yml`、`wxread-done-<CST 日期>` | 三条 cron 可能在同一晚各投递一次，缓存标记保证每晚只读一次；手动触发不受限 |
+| 阅读器诊断 | `reader_probe.py`、`main.py --describe-reader`、`inputs.debug` | 只读转储阅读器状态与进度接口结构，用来核对「网页不返回位置」这类线上问题 |
 | 检查点 / checkpoint | ~~`progress_guard.checkpoint()`~~ | 已移除；现在只有运行结束时的 cache save |
 | 书架循环 | ~~`weread_shelf`~~ | 已移除；曾用官方 Skill `/shelf/sync` 循环多本书 |
 | 默认书 | `config.DEFAULT_BOOK_ID` = `25615385` | 《被讨厌的勇气》，未配置 `WXREAD_BOOK_URL` 时的目标 |
