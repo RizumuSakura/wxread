@@ -146,6 +146,21 @@ jobs:
           path: .state/read-done
           key: wxread-done-${{ steps.day.outputs.day }}
 
+      # 先声明今晚归自己，再去读：01:00 开始的这次和 02:17 才到的那次不会各读两小时。
+      - name: Claim tonight before reading
+        if: ${{ steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
+        run: |
+          mkdir -p .state
+          date -u +%FT%TZ > .state/read-done
+
+      - name: Publish tonight's claim
+        if: ${{ steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .state/read-done
+          key: wxread-done-${{ steps.day.outputs.day }}
+
       - name: Run reading task or renewal-only check
         if: ${{ steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
         timeout-minutes: 215
@@ -182,20 +197,6 @@ jobs:
             .state/cookies.enc
             .state/device.json
           key: ${{ steps.cache.outputs.cache_key }}
-
-      - name: Mark tonight as read
-        if: ${{ success() && steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
-        run: |
-          mkdir -p .state
-          date -u +%FT%TZ > .state/read-done
-
-      - name: Save tonight's reading marker
-        if: ${{ success() && steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: .state/read-done
-          key: wxread-done-${{ steps.day.outputs.day }}
 
   keepalive-job:
     name: Keepalive Workflow

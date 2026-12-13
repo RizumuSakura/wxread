@@ -107,19 +107,21 @@ class WorkflowTests(unittest.TestCase):
         day = next(item for item in steps if item.get("id") == "day")
         restore = next(item for item in steps if item.get("id") == "done")
         reading = next(item for item in steps if item.get("name", "").startswith("Run reading task"))
-        mark = next(item for item in steps if item.get("name") == "Mark tonight as read")
-        save = next(item for item in steps if item.get("name") == "Save tonight's reading marker")
+        claim = next(item for item in steps if item.get("name") == "Claim tonight before reading")
+        publish = next(item for item in steps if item.get("name") == "Publish tonight's claim")
         self.assertIn("TZ=Asia/Shanghai", day["run"])
         # 定时任务与外部定时器的 dispatch 都去重；只有勾了 force 才绕开标记立即执行。
         self.assertEqual(restore["if"], "${{ !inputs.force }}")
         self.assertEqual(restore["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
         self.assertLess(steps.index(day), steps.index(restore))
-        self.assertLess(steps.index(restore), steps.index(reading))
-        self.assertLess(steps.index(reading), steps.index(mark))
-        self.assertLess(steps.index(mark), steps.index(save))
-        self.assertEqual(save["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
-        for step in (mark, save):
+        # 先占坑再读：01:00 开始的那次与 02:17 才到的那次不会各读两小时。
+        self.assertLess(steps.index(restore), steps.index(claim))
+        self.assertLess(steps.index(claim), steps.index(publish))
+        self.assertLess(steps.index(publish), steps.index(reading))
+        self.assertEqual(publish["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
+        for step in (claim, publish):
             self.assertNotIn("github.event_name", step["if"])
+            self.assertIn("steps.done.outputs.cache-hit != 'true'", step["if"])
         self.assertIn("steps.done.outputs.cache-hit != 'true'", reading["if"])
 
     def test_long_wait_is_split_into_its_own_job_before_the_reading_job(self):
