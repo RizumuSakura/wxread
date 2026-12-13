@@ -81,6 +81,10 @@ jobs:
     runs-on: ubuntu-latest
     # 01:00:00 起跑 121 分钟 + 安装依赖与网络重试余量；上限 400 段约 205 分钟。
     timeout-minutes: 260
+    # 失败后要能删掉当天的去重标记，否则一次抖动就丢掉整晚。
+    permissions:
+      contents: read
+      actions: write
     environment: AutoRead
     env:
       PYTHONUNBUFFERED: '1'
@@ -197,6 +201,30 @@ jobs:
             .state/cookies.enc
             .state/device.json
           key: ${{ steps.cache.outputs.cache_key }}
+
+      # 认领之后失败了：把当天的标记删掉，今晚还能再跑一次。
+      # 删的是"今晚已读"的认领，不是进度；失败那次已经停止提交，重跑不会双读。
+      - name: Release tonight's claim after a failure
+        if: ${{ failure() && steps.gate.outputs.window_ok == 'true' && steps.done.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          key="wxread-done-${{ steps.day.outputs.day }}"
+          cache_id=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches?key=$key&per_page=100" \
+            | python -c 'import json,sys; d=json.load(sys.stdin); hits=[i["id"] for i in d.get("actions_caches", []) if i.get("key")==sys.argv[1]]; print(hits[0] if hits else "")' "$key")
+          if [ -z "$cache_id" ]; then
+            echo "没有找到 $key 的认领记录，无需释放。"
+            exit 0
+          fi
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/caches/$cache_id")
+          echo "已释放 $key（cache $cache_id），HTTP $status"
+          test "$status" = "204"
 
   keepalive-job:
     name: Keepalive Workflow

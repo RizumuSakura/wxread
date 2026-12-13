@@ -124,6 +124,21 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("steps.done.outputs.cache-hit != 'true'", step["if"])
         self.assertIn("steps.done.outputs.cache-hit != 'true'", reading["if"])
 
+    def test_a_failed_night_releases_its_claim_so_it_can_be_retried(self):
+        deploy = self.reading["jobs"]["deploy"]
+        steps = deploy["steps"]
+        release = next(item for item in steps if item.get("name") == "Release tonight's claim after a failure")
+        reading = next(item for item in steps if item.get("name", "").startswith("Run reading task"))
+        self.assertTrue(release["if"].startswith("${{ failure()"))
+        self.assertIn("steps.done.outputs.cache-hit != 'true'", release["if"])
+        self.assertLess(steps.index(reading), steps.index(release))
+        self.assertEqual(release["env"]["GH_TOKEN"], "${{ secrets.GITHUB_TOKEN }}")
+        self.assertIn("actions/caches", release["run"])
+        self.assertIn("-X DELETE", release["run"])
+        self.assertTrue(release.get("continue-on-error"))
+        # 删缓存需要 actions: write，同时保留 checkout 需要的 contents: read。
+        self.assertEqual(deploy["permissions"], {"contents": "read", "actions": "write"})
+
     def test_long_wait_is_split_into_its_own_job_before_the_reading_job(self):
         window = self.reading["jobs"]["window"]
         deploy = self.reading["jobs"]["deploy"]

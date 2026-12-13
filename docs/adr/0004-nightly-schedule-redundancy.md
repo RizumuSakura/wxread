@@ -49,4 +49,4 @@
 - 代价：认领之后若阅读中途失败，当晚不会自动重试（缓存删除需要额外权限与步骤）；需要补读时勾 `force`。
 - `github.event_name == 'schedule'` 的条件全部去掉：dispatch 与 cron 共用同一套标记，只有 `force` 绕开。
 
-证据：cron-job.org 的测试运行在 2026-12-13 15:32 CST 打进来，GitHub 出现 `workflow_dispatch` 运行，日志为 `当前 2026-12-13 15:32:16（CST）距离最近的 01:00:00 超过 300 分钟，跳过本次运行，等待下一次定时任务。`——白天到达按预期跳过，当晚 00:50 会走交棒分支。
+证据：cron-job.org 的测试运行在 2026-12-13 15:32 CST 打进来，GitHub 出现 `workflow_dispatch` 运行，日志为 `当前 2026-12-13 15:32:16（CST）距离最近的 01:00:00 超过 300 分钟，跳过本次运行，等待下一次定时任务。`——白天到达按预期跳过，当晚 00:50 会走交棒分支。- 失败不再丢整晚：`Release tonight's claim after a failure`（`if: failure()`）用 `DELETE /repos/{repo}/actions/caches/{id}` 删掉当天的 `wxread-done-<日期>`，deploy job 因此加上 `permissions: {contents: read, actions: write}`。删成功后当晚后续运行会重新认领并重读——代价是可能多读一次，收益是不会因为一次抖动整晚为 0。删标记失败只打印状态码，不改变运行结论。

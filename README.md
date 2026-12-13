@@ -80,6 +80,8 @@ https://weread.qq.com/web/reader/8b9329607186dc198b9bdab
 
 多条 cron 可能在同一晚各投递一次，`wxread-done-<CST 日期>` 缓存标记保证每晚只读一次：过闸后先写标记再去读，所以 01:00 开始的那次和 02:17 才到的那次不会各读两小时；勾了 `force` 的手动运行跳过标记。
 
+认领之后如果阅读失败，`Release tonight's claim after a failure` 会把当天的标记删掉，当晚后续的运行还能重新认领再读一次——既不会双读，也不会因为一次网络抖动丢掉整晚。删标记需要 `actions: write`，这一步 `continue-on-error`，删不掉也不会把运行本身染红。
+
 外部定时器（cron-job.org）在每天 00:50 CST 用 `workflow_dispatch` 打一次同样的运行，走的也是这套标记，因此它和 cron 不会重复读；它到达时已经过了交棒点，deploy job 的 gate 直接对齐到 01:00:00 开始。
 
 整个流程分两个 job，各自有独立的 6 小时上限：
