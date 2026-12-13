@@ -102,20 +102,24 @@ class WorkflowTests(unittest.TestCase):
                 f"延迟 {delay_minutes} 分钟时，四条 cron 都没落在 19:30–05:00（CST）",
             )
 
-    def test_a_second_scheduled_run_of_the_same_night_is_skipped(self):
+    def test_a_second_run_of_the_same_night_is_skipped_unless_forced(self):
         steps = self.reading["jobs"]["deploy"]["steps"]
         day = next(item for item in steps if item.get("id") == "day")
         restore = next(item for item in steps if item.get("id") == "done")
         reading = next(item for item in steps if item.get("name", "").startswith("Run reading task"))
-        mark = next(item for item in steps if item.get("name") == "Save tonight's reading marker")
+        mark = next(item for item in steps if item.get("name") == "Mark tonight as read")
+        save = next(item for item in steps if item.get("name") == "Save tonight's reading marker")
         self.assertIn("TZ=Asia/Shanghai", day["run"])
-        # 手动运行不受标记影响，只有定时触发才去重。
-        self.assertEqual(restore["if"], "${{ github.event_name == 'schedule' }}")
+        # 定时任务与外部定时器的 dispatch 都去重；只有勾了 force 才绕开标记立即执行。
+        self.assertEqual(restore["if"], "${{ !inputs.force }}")
         self.assertEqual(restore["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
         self.assertLess(steps.index(day), steps.index(restore))
         self.assertLess(steps.index(restore), steps.index(reading))
         self.assertLess(steps.index(reading), steps.index(mark))
-        self.assertEqual(mark["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
+        self.assertLess(steps.index(mark), steps.index(save))
+        self.assertEqual(save["with"]["key"], "wxread-done-${{ steps.day.outputs.day }}")
+        for step in (mark, save):
+            self.assertNotIn("github.event_name", step["if"])
         self.assertIn("steps.done.outputs.cache-hit != 'true'", reading["if"])
 
     def test_long_wait_is_split_into_its_own_job_before_the_reading_job(self):
