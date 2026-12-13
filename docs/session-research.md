@@ -9,6 +9,7 @@
 - 云端扫码取得网页 Cookie，用于网页阅读与续期；官方 Skill API Key 曾只用于读取个人书架。
 - 官方文档：[SKILL.md](https://github.com/Tencent/WeChatReading/blob/main/skills/SKILL.md)、[shelf.md](https://github.com/Tencent/WeChatReading/blob/main/skills/shelf.md)。接入版本为 1.0.5，调用 `/shelf/sync`。
 - 接口通过 Bearer Key 自动识别账号，不传 vid；请求参数和 skill_version 平铺在 body 顶层。遇到 upgrade_info 立即停止。
+- 2026-12-13 复核：网关 `upgrade_info.latest_version` 已升到 **1.0.6**（`upgrade_url` = `https://cdn.weread.qq.com/skills/weread-skills.zip`），用 1.0.5 调用仍返回数据但附带升级提示；改成 1.0.6 后提示消失。同一版本下 `/readdata/detail`（monthly，`baseTime: 0`）的 `readTimes` 按天给出秒数，是核对"240 段到底有没有到账"的可靠口径；`/book/getprogress` 的 `recordReadingTime` 仍是 0，`readingTime` 才是这本书的累计阅读秒数。
 - books 是电子书条目，albums 是听书专辑，mp 是文章收藏入口。
 - 四位验证码与跨运行续接已移除；二维码附件只包含加密查看网页，待登录会话只留在本次 Runner。
 
