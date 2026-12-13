@@ -86,11 +86,11 @@ class WorkflowTests(unittest.TestCase):
     def test_schedule_is_redundant_because_the_queue_is_unreliable(self):
         self.assertEqual(
             [item["cron"] for item in self.reading["on"]["schedule"]],
-            ["17 3 * * *", "17 12 * * *", "17 18 * * *"],
+            ["17 3 * * *", "47 9 * * *", "17 12 * * *", "17 18 * * *"],
         )
         self.assertEqual(self.reading["concurrency"]["group"], "wxread-session-${{ github.repository }}")
 
-    def test_three_crons_cover_the_observed_queue_delay_without_a_gap(self):
+    def test_crons_cover_the_observed_queue_delay_without_a_gap(self):
         """延迟 0–26 小时之间，每晚至少有一条 cron 落在可接受的到达区间。"""
         arrivals = [_cron_minutes_of_day(item["cron"]) for item in self.reading["on"]["schedule"]]
         for delay_minutes in range(0, 27 * 60, 5):
@@ -99,7 +99,7 @@ class WorkflowTests(unittest.TestCase):
             ]
             self.assertTrue(
                 any(minute >= 19 * 60 + 30 or minute < 5 * 60 for minute in reaches),
-                f"延迟 {delay_minutes} 分钟时，三条 cron 都没落在 19:30–05:00（CST）",
+                f"延迟 {delay_minutes} 分钟时，四条 cron 都没落在 19:30–05:00（CST）",
             )
 
     def test_a_second_scheduled_run_of_the_same_night_is_skipped(self):
